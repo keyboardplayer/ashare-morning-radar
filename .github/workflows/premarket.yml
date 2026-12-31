@@ -9,12 +9,14 @@ on:
     - cron: '10 1 * * 1-5'
     # 09:20 触发 B 阶段，脚本内部会等到 09:25:05 再抓竞价
     - cron: '20 1 * * 1-5'
-    # 09:26 / 09:31 / 09:36 兜底
-    - cron: '26,31,36 1 * * 1-5'
+    # 09:26 / 09:31 兜底
+    - cron: '26,31 1 * * 1-5'
+    # 09:35 触发 C 阶段（开盘 5 分钟确认），09:40 兜底
+    - cron: '35,40 1 * * 1-5'
   workflow_dispatch:
     inputs:
       stage:
-        description: 'a / b / both / auto'
+        description: 'a / b / c / both / all / auto'
         required: false
         default: 'auto'
       force:

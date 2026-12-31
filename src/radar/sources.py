@@ -155,33 +155,28 @@ def _sina_boards(cli):
 
 
 def load_boards(cli, data_dir="data"):
-    """优先级：东财（概念+行业，字段最全）→ 新浪（含成分股，可完整降级）→ 本地快照（仅名称）。"""
+    """板块清单以本地快照为准（东财 push2 对单 IP 限流很紧，运行时不去撞它）。
+
+    快照由 scripts/refresh_boards.py 每周刷新一次并提交回仓库。
+    """
     import os
-
-    try:
-        boards = _em_boards(cli)
-        if len(boards) > 100:
-            print(f"[src] 板块列表：东财 {len(boards)} 个")
-            return boards, "em"
-    except Exception as e:  # noqa: BLE001
-        print(f"[warn] 东财板块列表不可用: {e}")
-
-    sina = _sina_boards(cli)
-    if len(sina) > 50:
-        print(f"[src] 板块列表：新浪 {len(sina)} 个（降级）")
-        return sina, "sina"
 
     snap = []
     if data_dir and os.path.isdir(data_dir):
         for fn in ("concept_boards.json", "industry_boards.json"):
-            p = os.path.join(data_dir, fn)
-            if os.path.exists(p):
-                with open(p, "r", encoding="utf-8") as f:
+            pth = os.path.join(data_dir, fn)
+            if os.path.exists(pth):
+                with open(pth, "r", encoding="utf-8") as f:
                     for b in json.load(f):
                         snap.append({"code": b.get("f12"), "name": b.get("f14"),
                                      "pct": None, "main_inflow": None, "src": "em"})
-    print(f"[warn] 板块列表：本地快照 {len(snap)} 个（成分股不可用）")
-    return snap, "em"
+    if len(snap) > 100:
+        print(f"[src] 板块列表：本地快照 {len(snap)} 个")
+        return snap, "snapshot"
+
+    sina = _sina_boards(cli)
+    print(f"[src] 板块列表：新浪 {len(sina)} 个（快照缺失，降级）")
+    return sina, "sina"
 
 
 # ---------------------------------------------------------------- 板块成分股
@@ -224,10 +219,37 @@ def _sina_members(cli, node, size):
     return out
 
 
+_SINA_MAP = None
+
+
+def _sina_name_map(cli):
+    """新浪板块名 -> node code，懒加载一次。"""
+    global _SINA_MAP
+    if _SINA_MAP is None:
+        try:
+            _SINA_MAP = {b["name"]: b["code"] for b in _sina_boards(cli)}
+        except Exception:  # noqa: BLE001
+            _SINA_MAP = {}
+    return _SINA_MAP
+
+
 def fetch_members(cli, board, size=60):
+    """东财成分股优先；被限流时按同名/近名到新浪板块找一份替代名单。"""
     if board.get("src") == "sina":
         return _sina_members(cli, board["code"], size)
-    return _em_members(cli, board["code"], size)
+    try:
+        return _em_members(cli, board["code"], size)
+    except Exception as e:  # noqa: BLE001
+        print(f"[warn] 东财成分股失败，转新浪（{board.get('name')}）: {str(e)[:80]}")
+    m = _sina_name_map(cli)
+    name = board.get("name") or ""
+    node = m.get(name)
+    if not node:
+        cands = [c for n, c in m.items() if name and (name in n or n in name)]
+        node = cands[0] if cands else None
+    if node:
+        return _sina_members(cli, node, size)
+    raise RuntimeError(f"无可用成分股来源: {name}")
 
 
 # ---------------------------------------------------------------- 涨停池（东财）

@@ -28,8 +28,16 @@ def load_config(path: str) -> dict:
 
 
 def prev_trade_close(now: datetime) -> datetime:
-    """上一个交易日的 15:00（只按周末推算，节假日由运行结果自检兜底）。"""
-    d = now.date() - timedelta(days=1)
+    """上一个交易日的 15:00 收盘时刻。
+
+    盘前（<15:00，常规 08:30 跑）取前一个工作日；收盘后手动跑则取当天 15:00，
+    保证窗口永远是「上一个交易日收盘之后 → 现在」。
+    节假日不做判断，遇假期窗口会自然变长（新闻照常取，只是没有竞价数据）。
+    """
+    if now.hour >= 15:
+        d = now.date()
+    else:
+        d = now.date() - timedelta(days=1)
     while d.weekday() >= 5:
         d -= timedelta(days=1)
     return datetime(d.year, d.month, d.day, 15, 0, 0)
@@ -170,9 +178,8 @@ class BoardIndex:
 
 def build_stage_a(cfg, cli, now, news_items, boards):
     idx = BoardIndex(boards, cfg)
-    clusters = cluster_news(news_items)
 
-    # 先算每个聚类的板块命中，再算分（映射强度要参与打分）
+    clusters = cluster_news(news_items)
     for c in clusters:
         c["board_hits"] = idx.match(c["text"])
     for c in clusters:
@@ -207,4 +214,5 @@ def build_stage_a(cfg, cli, now, news_items, boards):
         "boards": [b for b, _ in c["board_hits"]], "tags": c["tags"],
     } for i, c in enumerate(top, 1)]
 
-    return clusters, top, sectors, news_out
+    stats = {"clusters": len(clusters)}
+    return clusters, top, sectors, news_out, stats

@@ -46,11 +46,11 @@ def stage_a(cfg, cli, root, cutoff_override=None):
     pool = {}
     for s in sectors:
         try:
-            members = sources.fetch_members(cli, {"code": s["code"], "src": s.get("src", "em")}, size=60)
+            members = sources.fetch_members(cli, {"code": s["code"], "src": s.get("src", "em"), "name": s["name"]}, size=60)
         except Exception as e:  # noqa: BLE001
             print(f"[A][warn] 成分股拉取失败 {s['name']}: {e}")
             members = []
-        picked = []
+        valid = []
         for m in members:
             code = str(m.get("code") or "")
             name = str(m.get("name") or "")
@@ -59,15 +59,17 @@ def stage_a(cfg, cli, root, cutoff_override=None):
             if not isinstance(m.get("amount"), (int, float)):
                 continue
             z = zt.get(code, {})
-            picked.append({
+            valid.append({
                 "code": code, "name": name, "market": _market_of(code),
                 "price": m.get("price"), "pct": m.get("pct"), "amount": m.get("amount"),
                 "turnover": m.get("turnover"), "float_mv": m.get("float_mv"),
                 "lianban": z.get("lianban", 0), "first_time": z.get("first_time", ""),
                 "seal_amount": z.get("seal_amount", 0), "is_limit_up": bool(z),
             })
-            if len(picked) >= cfg["sector"]["members_per_sector"]:
-                break
+        vals = [v["pct"] for v in valid if isinstance(v.get("pct"), (int, float))]
+        s["pct"] = round(statistics.median(vals), 2) if vals else None
+        s["pct_basis"] = "板块成分中位"
+        picked = valid[: cfg["sector"]["members_per_sector"]]
         s["stocks"] = picked
         for p in picked:
             pool.setdefault(p["code"], {**p, "sector": s["name"]})

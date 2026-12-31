@@ -37,7 +37,8 @@ def stage_a(cfg, cli, root, cutoff_override=None):
     boards, bsrc = sources.load_boards(cli, os.path.join(root, "data"))
     print(f"[A] 板块 {len(boards)} 个（来源 {bsrc}）")
 
-    clusters, top, sectors, news_out = build_stage_a(cfg, cli, now, items, boards)
+    clusters, top, sectors, news_out, stats = build_stage_a(cfg, cli, now, items, boards)
+    print(f"[A] 去重后 {stats['clusters']} 条（窗口内全部消息，不做跨日过滤）")
 
     # 昨日涨停池
     zt_date, zt = sources.fetch_limit_up_pool(cli, now, back_days=8)

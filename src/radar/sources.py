@@ -300,7 +300,8 @@ def fetch_sina_quotes(cli, codes_with_market):
                 continue
             try:
                 out[code] = {"name": f[0], "open": float(f[1]), "prev_close": float(f[2]),
-                             "price": float(f[3]), "volume": float(f[8]), "amount": float(f[9]),
+                             "price": float(f[3]), "high": float(f[4]), "low": float(f[5]),
+                             "volume": float(f[8]), "amount": float(f[9]),
                              "date": f[30], "time": f[31]}
             except ValueError:
                 continue

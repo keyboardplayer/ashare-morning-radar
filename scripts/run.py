@@ -25,15 +25,25 @@ def main():
     stage = os.environ.get("STAGE", "auto").lower()
     now = datetime.now(BJ)
     if stage == "auto":
-        stage = "a" if now.hour < 9 else "b"
+        hm = now.hour * 100 + now.minute
+        if hm < 915:
+            stage = "a"
+        elif hm < 933:
+            stage = "b"
+        else:
+            stage = "c"
     print(f"[run] 北京时间 {now:%Y-%m-%d %H:%M:%S} stage={stage} force={bool(FORCE)}", flush=True)
 
     if stage == "a":
         return run("run_a.py")
     if stage == "b":
         return run("run_b.py")
+    if stage == "c":
+        return run("run_c.py")
     if stage == "both":
         return run("run_a.py") or run("run_b.py")
+    if stage == "all":
+        return run("run_a.py") or run("run_b.py") or run("run_c.py")
     print("unknown stage", stage)
     return 2
 

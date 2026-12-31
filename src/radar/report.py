@@ -40,10 +40,10 @@ def render_a(data, cfg):
     if not data["sectors"]:
         L.append("_今日盘前没有板块达到阈值，不输出。_")
     else:
-        L.append("| 板块 | 综合分 | 昨日涨幅 | 主力净流入(亿) | 关联要闻 |")
+        L.append("| 板块 | 综合分 | 昨日成分中位涨幅 | 候选数 | 关联要闻 |")
         L.append("|---|---|---|---|---|")
         for s in data["sectors"]:
-            L.append(f"| {s['name']} | {s['score']} | {_pct(s.get('pct'))} | {_yi(s.get('main_inflow'))} | "
+            L.append(f"| {s['name']} | {s['score']} | {_pct(s.get('pct'))} | {len(s.get('stocks') or [])} | "
                      f"{'、'.join('#' + str(i) for i in s['news_rank'])} |")
     L.append("")
     L.append("## 三、板块梯队（昨日涨停/连板已标注）")
@@ -51,6 +51,9 @@ def render_a(data, cfg):
         L.append("")
         L.append(f"### {s['name']}（{len(s['stocks'])} 只候选）")
         L.append("")
+        if not s["stocks"]:
+            L.append("_概念成分股未取到（东财接口限流或板块名未匹配），本板块只保留要闻映射。_")
+            continue
         L.append("| 代码 | 名称 | 昨日涨幅 | 成交额(亿) | 换手 | 流通市值(亿) | 连板 | 首封 |")
         L.append("|---|---|---|---|---|---|---|---|")
         for k in s["stocks"]:

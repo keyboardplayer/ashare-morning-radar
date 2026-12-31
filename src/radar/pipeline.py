@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from . import sources
 from .engine import BJ, BoardIndex, build_stage_a, json_dump, json_load, now_bj, prev_trade_close
-from .report import render_a, render_b
+from .report import render_a, render_b, render_c
 
 
 def _market_of(code: str) -> int:
@@ -214,6 +214,99 @@ def stage_b(cfg, cli, root):
     json_dump(out, os.path.join(root, cfg["report"]["state_dir"], f"{date}.B.json"))
     md = render_b(out, data_a, cfg)
     for name in (f"{date}.md", "latest.md"):
+        with open(os.path.join(root, cfg["report"]["out_dir"], name), "w", encoding="utf-8") as f:
+            f.write(md)
+    print(md)
+    return out
+
+
+# ---------------------------------------------------------------- 阶段 C（09:35 开盘确认）
+
+def stage_c(cfg, cli, root):
+    """开盘 5 分钟后回看：竞价的高开/低开有没有被资金认账。"""
+    now = now_bj()
+    date = now.strftime("%Y-%m-%d")
+    st = cfg["report"]["state_dir"]
+    path_a = os.path.join(root, st, f"{date}.A.json")
+    path_b = os.path.join(root, st, f"{date}.B.json")
+    if not os.path.exists(path_a):
+        print(f"[C] 缺 {date} 的 A 阶段数据，退出")
+        return None
+    data_a = json_load(path_a)
+    data_b = json_load(path_b) if os.path.exists(path_b) else None
+    pool = data_a.get("pool") or []
+    if not pool:
+        print("[C] 候选池为空")
+        return None
+
+    quotes = sources.fetch_sina_quotes(cli, [(p["market"], p["code"]) for p in pool])
+    dates = {q.get("date") for q in quotes.values()}
+    if date not in dates:
+        print(f"[C] 今日无行情（{dates}），判定非交易日")
+        return {"trading": False, "date": date}
+
+    bmap = {x["code"]: x for x in (data_b or {}).get("stocks", [])}
+    strong = cfg.get("confirm", {}).get("strong_open", 1.5)
+    weak = cfg.get("confirm", {}).get("weak_open", -1.5)
+
+    rows = []
+    for p in pool:
+        q = quotes.get(p["code"])
+        if not q:
+            continue
+        prev_close = q["prev_close"] or p.get("price") or 0
+        open_px, price = q["open"], q["price"]
+        limit_pct = 20.0 if p["code"].startswith(("300", "301", "688", "689")) else 10.0
+        limit_price = round(prev_close * (1 + limit_pct / 100.0), 2)
+        auc = round((open_px / prev_close - 1) * 100, 2) if prev_close and open_px > 0 else None
+        now_pct = round((price / prev_close - 1) * 100, 2) if prev_close and price > 0 else None
+        o2n = round((price / open_px - 1) * 100, 2) if open_px > 0 else None
+        is_limit = price >= limit_price - 0.01
+        if is_limit:
+            verdict = "封板"
+        elif o2n is not None and o2n >= strong and (auc is None or now_pct > auc):
+            verdict = "确认走强"
+        elif o2n is not None and o2n <= weak:
+            verdict = "兑现走弱"
+        else:
+            verdict = "分歧震荡"
+        b = bmap.get(p["code"], {})
+        rows.append({**p, "auction_pct": auc, "now_pct": now_pct, "open_to_now": o2n,
+                     "limit_price": limit_price, "is_limit": is_limit,
+                     "high_pct": round((q.get("high") or 0) / prev_close * 100 - 100, 2) if prev_close else None,
+                     "amount_now": q["amount"],
+                     "day_amount_ratio": round(q["amount"] / p["amount"], 4) if p.get("amount") else 0.0,
+                     "auction_verdict": b.get("verdict", "-"), "rank_label": b.get("rank_label", "-"),
+                     "value_score": b.get("value_score"), "verdict": verdict})
+
+    sec_out = []
+    by_sec = {}
+    for r in rows:
+        by_sec.setdefault(r["sector"], []).append(r)
+
+    for name, arr in by_sec.items():
+        vals = [x["open_to_now"] for x in arr if x["open_to_now"] is not None]
+        avg = round(statistics.mean(vals), 2) if vals else None
+        n_limit = sum(1 for x in arr if x["is_limit"])
+        n_strong = sum(1 for x in arr if x["verdict"] == "确认走强")
+        n_weak = sum(1 for x in arr if x["verdict"] == "兑现走弱")
+        if n_limit or (avg is not None and avg >= 1.0):
+            sec_v = "确认走强"
+        elif avg is not None and avg <= -1.0:
+            sec_v = "兑现走弱"
+        else:
+            sec_v = "分歧"
+        sec_out.append({"name": name, "avg_open_to_now": avg, "limit": n_limit,
+                        "strong": n_strong, "weak": n_weak, "count": len(arr), "verdict": sec_v})
+
+    sec_out.sort(key=lambda x: -(x["avg_open_to_now"] if x["avg_open_to_now"] is not None else -99))
+    rows.sort(key=lambda x: -(x["open_to_now"] if x["open_to_now"] is not None else -99))
+
+    out = {"date": date, "checked_at": now.isoformat(timespec="seconds"), "trading": True,
+           "sectors": sec_out, "stocks": rows}
+    json_dump(out, os.path.join(root, st, f"{date}.C.json"))
+    md = render_c(out, cfg)
+    for name in (f"{date}.c.md", "latest.c.md"):
         with open(os.path.join(root, cfg["report"]["out_dir"], name), "w", encoding="utf-8") as f:
             f.write(md)
     print(md)

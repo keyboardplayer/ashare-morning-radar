@@ -1,0 +1,67 @@
+name: premarket-radar
+
+on:
+  schedule:
+    # 北京时间 = UTC+8
+    # 08:30 起每 5 分钟一次：A 阶段（当天成功过会立刻跳过）
+    - cron: '30,35,40,45,50,55 0 * * 1-5'
+    # 09:10 兜底
+    - cron: '10 1 * * 1-5'
+    # 09:20 触发 B 阶段，脚本内部会等到 09:25:05 再抓竞价
+    - cron: '20 1 * * 1-5'
+    # 09:26 / 09:31 / 09:36 兜底
+    - cron: '26,31,36 1 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'a / b / both / auto'
+        required: false
+        default: 'auto'
+      force:
+        description: 'true = 忽略当天已完成标记'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: premarket-radar
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: install deps
+        run: pip install pyyaml
+
+      - name: run radar
+        env:
+          TZ: Asia/Shanghai
+          STAGE: ${{ github.event.inputs.stage || 'auto' }}
+          FORCE: ${{ github.event.inputs.force || 'false' }}
+        run: python scripts/run.py
+
+      - name: commit reports
+        if: always()
+        run: |
+          git config user.name "radar-bot"
+          git config user.email "radar-bot@users.noreply.github.com"
+          git add reports state
+          if [ -n "$(git status --porcelain reports state)" ]; then
+            git commit -m "chore: radar $(TZ=Asia/Shanghai date +%F)"
+            git pull --rebase --autostash || true
+            git push
+          else
+            echo "nothing to commit"
+          fi

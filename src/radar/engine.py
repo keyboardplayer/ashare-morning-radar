@@ -183,9 +183,11 @@ def build_stage_a(cfg, cli, now, news_items, boards):
     # 板块得分 = 命中的要闻分 × 权重 累加
     sec = {}
     for rank, c in enumerate(top, 1):
+        # 一条要闻命中越多板块，说明越"泛"，按 sqrt 稀释，避免综合类表态霸榜
+        dilute = 1.0 / math.sqrt(max(len(c["board_hits"]), 1))
         for bname, w in c["board_hits"]:
             d = sec.setdefault(bname, {"name": bname, "score": 0.0, "news_rank": []})
-            d["score"] += c["score"] * w
+            d["score"] += c["score"] * w * dilute
             d["news_rank"].append(rank)
     for bname, d in sec.items():
         b = idx.boards.get(bname, {})

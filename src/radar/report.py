@@ -110,6 +110,43 @@ def render_b(out, data_a, cfg):
     return "\n".join(L)
 
 
+def render_c(out, cfg):
+    L = []
+    L.append(f"# A股盘前雷达 · {out['date']} 开盘确认（09:35）")
+    L.append("")
+    if not out.get("trading"):
+        L.append("> 今日非交易日（行情日期不是今天），流程自动跳过。")
+        return "\n".join(L)
+    L.append(f"> 检查时间 {out['checked_at'][11:19]}（北京时间）｜比较基准：今日开盘价")
+    L.append("> 开盘后涨跌 =（现价 ÷ 今开 − 1）；「封板」按主板 10%、创业板/科创板 20% 的涨停价判定。")
+    L.append("")
+    L.append("## 一、板块开盘 5 分钟")
+    L.append("")
+    L.append("| 板块 | 开盘后均值 | 封板 | 走强 | 走弱 | 结论 |")
+    L.append("|---|---|---|---|---|---|")
+    for s in out["sectors"]:
+        L.append(f"| {s['name']} | {_pct(s['avg_open_to_now'])} | {s['limit']} | {s['strong']} | {s['weak']} | {s['verdict']} |")
+    L.append("")
+    L.append("## 二、个股开盘表现")
+    L.append("")
+    L.append("| 板块 | 梯队 | 代码 | 名称 | 竞价涨幅 | 现价涨幅 | 开盘后 | 最高 | 成交额/昨日 | 竞价判定 | 开盘判定 |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|")
+    for x in out["stocks"]:
+        L.append(f"| {x['sector']} | {x.get('rank_label', '-')} | {x['code']} | {x['name']} | "
+                 f"{_pct(x.get('auction_pct'))} | {_pct(x.get('now_pct'))} | {_pct(x.get('open_to_now'))} | "
+                 f"{_pct(x.get('high_pct'))} | {(x.get('day_amount_ratio') or 0) * 100:.1f}% | "
+                 f"{x.get('auction_verdict', '-')} | {x['verdict']} |")
+    L.append("")
+    L.append("## 三、怎么看这张表")
+    L.append("")
+    L.append("- **竞价判定 → 开盘判定** 两列对照着看：竞价「超预期」且开盘「确认走强」= 市场认账；")
+    L.append("  竞价「超预期」但开盘「兑现走弱」= 高开就是出货，属典型的预期兑现。")
+    L.append("- 竞价「不及预期」但开盘「确认走强」= 低开被抢筹，属于分歧转一致。")
+    L.append("")
+    L.append(f"_{DISCLAIMER}_")
+    return "\n".join(L)
+
+
 def write_latest_json(root, obj, name="latest.json"):
     import json
     path = os.path.join(root, "reports", name)
